@@ -1,0 +1,120 @@
+#
+# Copyright Red Hat
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Requires RHDH_BOT_TOKEN with permission to push bot PR branches when the
+# lockfile changes. Repository settings must allow Actions PR approvals and
+# auto-merge, and target branches must have protection requirements.
+name: Auto-approve rhdh-bot PRs
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  approve-and-enable-auto-merge:
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'rhdh-bot' &&
+      startsWith(github.event.pull_request.head.ref, 'chore/automated-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: bot-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      # renovate: datasource=github-tags depName=konflux-ci/rpm-lockfile-prototype
+      RPM_LOCKFILE_VERSION: v0.30.1
+    steps:
+      - name: Check out bot PR commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Check out RPM lockfile generator
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: konflux-ci/rpm-lockfile-prototype
+          ref: ${{ env.RPM_LOCKFILE_VERSION }}
+          path: .rpm-lockfile-prototype
+          persist-credentials: false
+
+      - name: Build RPM lockfile generator
+        run: |
+          docker build \
+            --build-arg "GIT_REF=tags/$RPM_LOCKFILE_VERSION" \
+            -t "rpm-lockfile-prototype:$RPM_LOCKFILE_VERSION" \
+            .rpm-lockfile-prototype
+
+      - name: Regenerate RPM lockfile
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" \
+            "rpm-lockfile-prototype:$RPM_LOCKFILE_VERSION" \
+            -f Containerfile --outfile=rpms.lock.yaml rpms.in.yaml
+
+      - name: Commit and push RPM lockfile changes
+        env:
+          GH_TOKEN: ${{ secrets.RHDH_BOT_TOKEN }}
+        run: |
+          if git diff --quiet -- rpms.lock.yaml; then
+            exit 0
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RHDH_BOT_TOKEN is required to push a changed RPM lockfile and retrigger PR checks" >&2
+            exit 1
+          fi
+          git config user.name "rhdh-bot service account"
+          git config user.email "rhdh-bot@redhat.com"
+          git add -- rpms.lock.yaml
+          git commit -s -m "chore: update RPM lockfile"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$HEAD_REF"
+
+      - name: Approve updated PR commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(git rev-parse HEAD)
+          remote_sha=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
+          if [ "$remote_sha" != "$head_sha" ]; then
+            echo "PR head changed while processing; leaving it for a new workflow run" >&2
+            exit 1
+          fi
+          gh api --method POST \
+            "repos/$GH_REPO/pulls/$PR_NUMBER/reviews" \
+            -f event=APPROVE \
+            -f commit_id="$head_sha"
+
+      - name: Enable auto-merge after branch protection requirements pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/branches/$BASE_REF" --jq .protected)" != true ]; then
+            echo "Base branch $BASE_REF is not protected; auto-merge is disabled" >&2
+            exit 1
+          fi
+          gh pr merge "$PR_NUMBER" \
+            --auto --squash \
+            --match-head-commit "$(git rev-parse HEAD)"

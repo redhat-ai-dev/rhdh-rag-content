@@ -10,35 +10,21 @@
     "* 19-23 * * 0",
     "* 0-2 * * 1"
   ],
+  "automerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": true,
   "baseBranchPatterns": ["/^main$/", "/^release-\\d+\\.\\d+$/"],
   "enabledManagers": [
-    "github-actions"
+    "github-actions",
+    "custom.regex"
   ],
   "customManagers": [
     {
       "customType": "regex",
-      "managerFilePatterns": ["/pyproject\\.toml$/"],
-      "matchStrings": ["\"(?<depName>\\S*)\\s+@\\s+git\\+(?<packageName>\\S*)@(?<currentDigest>\\S*)\",\\n"],
-      "currentValueTemplate": "main",
-      "datasourceTemplate": "git-refs",
-      "packageNameTemplate": "{{{packageName}}}",
-      "depNameTemplate": "{{{depName}}}"
-    },
-    {
-      "customType": "regex",
-      "managerFilePatterns": ["/(M|m)akefile$/"],
-      "matchStrings": ["RHDH_DOCS_VERSION\\s+\\?\\=\\s+\"?(?<currentValue>.*)\"?\\n"],
-      "datasourceTemplate": "github-tags",
-      "packageNameTemplate": "redhat-developer/red-hat-developers-documentation-rhdh",
-      "depNameTemplate": "rhdh-docs"
-    },
-    {
-      "customType": "regex",
-      "managerFilePatterns": ["/Containerfile$/"],
-      "matchStrings": ["ARG\\s+RHDH_DOCS_VERSION\\=\"(?<currentValue>.*)\"\\n"],
-      "datasourceTemplate": "github-tags",
-      "packageNameTemplate": "redhat-developer/red-hat-developers-documentation-rhdh",
-      "depNameTemplate": "rhdh-docs"
+      "managerFilePatterns": ["/^\\.github[/]workflows[/]auto-approve-rhdh-bot-prs\\.yaml$/"],
+      "matchStrings": ["# renovate: datasource=(?<datasource>github-tags) depName=(?<depName>konflux-ci/rpm-lockfile-prototype)\\s+RPM_LOCKFILE_VERSION:\\s+(?<currentValue>v\\d+\\.\\d+\\.\\d+)"],
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
