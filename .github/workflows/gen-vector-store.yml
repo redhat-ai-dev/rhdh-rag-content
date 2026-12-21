@@ -83,7 +83,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Create GitHub App token for release-notes-mirror
         id: release-notes-app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           client-id: ${{ secrets.RELEASE_NOTES_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_NOTES_APP_PRIVATE_KEY }}
