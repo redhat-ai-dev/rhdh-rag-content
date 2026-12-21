@@ -10,6 +10,11 @@
     "* 19-23 * * 0",
     "* 0-2 * * 1"
   ],
+  "automerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": true,
+  "baseBranchPatterns": ["/^main$/", "/^release-\\d+\\.\\d+$/"],
   "enabledManagers": [
     "dockerfile",
     "github-actions",
@@ -76,6 +81,11 @@
     {
       "matchManagers": ["pep621"],
       "matchPackageNames": ["lightspeed-rag-content"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["github-actions","pep621"],
+      "matchBaseBranches": ["/^release-\\d+\\.\\d+$/"],
       "enabled": false
     },
     {
